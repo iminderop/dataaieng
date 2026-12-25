@@ -1,0 +1,79 @@
+# Common configuration shared by the Airflow services.
+x-airflow-common: &airflow-common
+  build: ./airflow
+
+  environment: &airflow-environment
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@postgres/airflow
+    AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+    AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://airflow-webserver:8080/execution/
+    AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW_JWT_SECRET}
+    AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS: "True"
+
+  volumes:
+    - ./airflow/dags:/opt/airflow/dags:ro
+    - ./airflow/logs:/opt/airflow/logs
+    - ./airflow/scripts:/opt/airflow/scripts:ro
+    - ./data/raw:/opt/data/raw:ro
+    - ./data/output:/opt/data/output
+
+  depends_on:
+    postgres:
+      condition: service_healthy
+    airflow-init:
+      condition: service_completed_successfully
+
+  restart: unless-stopped
+
+
+services:
+
+  # Database for Airflow metadata and execution history.
+  postgres:
+    image: postgres:13
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: airflow
+      POSTGRES_DB: airflow
+
+    volumes:
+      - postgres-db-volume:/var/lib/postgresql/data
+
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "airflow"]
+      interval: 5s
+      retries: 5
+
+    restart: unless-stopped
+
+  # Initialise or migrate the Airflow database.
+  airflow-init:
+    build: ./airflow
+    entrypoint: /bin/bash
+    command: ["-c", "airflow db migrate"]
+    environment: *airflow-environment
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Provide the Airflow user interface and execution API.
+  airflow-webserver:
+    <<: *airflow-common
+    command: api-server
+    ports:
+     - "127.0.0.1:8081:8080"
+
+  # Discover and process DAG definitions.
+  airflow-dag-processor:
+    <<: *airflow-common
+    command: dag-processor
+
+  # Schedule and execute tasks.
+  airflow-scheduler:
+    <<: *airflow-common
+    command: scheduler
+
+
+volumes:
+  postgres-db-volume:
