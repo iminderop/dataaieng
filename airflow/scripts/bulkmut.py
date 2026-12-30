@@ -327,48 +327,38 @@ def validate_inputs(t):
 
 
 def load_required_inputs(config):
-    """Optionally reuse the earlier project's loaders for just these 54 files.
+    """Load, clean and validate the 54 required input tables."""
 
-    Requires the existing config.py, data_inladen.py and data_clean.py modules.
-    Use the original Config class (not BulkmutConfig) here, because ingestion
-    also needs input paths and the two monthly reference filenames.
-    """
-    from data_inladen import (
-        ORG_FILES, TXT_FILES, minimum_width, read_excel,
-        read_reference, read_sap, required_columns,
-    )
+    from data_inladen import run as load_data
     from data_clean import clean_infotype
 
-    t = {}
-    # Load and clean only the three SAP extracts used by this shorter workflow.
+    # Load all available CSV files.
+    t = load_data(config)
+
+    # Check whether all required tables are available before cleaning.
+    missing = set(REQUIRED_TABLES) - set(t)
+
+    if missing:
+        raise ValueError(
+            f"Missing input tables: {sorted(missing)}"
+        )
+
+    # Retain only the tables required for bulkmut processing.
+    t = {
+        name: t[name]
+        for name in REQUIRED_TABLES
+    }
+
+    # Clean the three required SAP infotypes.
     for name in ("IT0001_MND", "IT0014", "IT0015"):
-        columns = (
-            None if config.keep_all_raw_columns else required_columns(name)
-        )
-        raw = read_sap(
-            config.inputdir / TXT_FILES[name], minimum_width(name), columns
-        )
-        t[name] = clean_infotype(raw, name, config)
+        print(f"Cleaning: {name}", flush=True)
 
-    # Reuse the same input delimiters and encodings as the earlier ingestion.
-    for name, filename in (
-        ("tabel_looncomp_ADR_org", config.adr_filename),
-        ("tabel_looncomp_KTN_org", config.ktn_filename),
-    ):
-        t[name] = read_reference(
-            config.reference_dir / filename, sep=";", encoding="cp1252"
-        )
-    t["ZHR_TOTAAL2"] = read_reference(
-        config.reference_dir / "ZHR_TOTAAL2.csv", sep=","
-    )
+        t[name] = clean_infotype(t[name], name, config)
 
-    # Read only organisational references in ORGANISATION_GROUPS, so unused
-    # workbooks (e.g. DISA and BU P-Direkt) are not required for this workflow.
-    for name in REQUIRED_TABLES[len(NON_ORG_TABLES):]:
-        t[name] = read_excel(config.reference_dir / ORG_FILES[name.removesuffix("_org")])
+    # Validate the structure of the prepared input tables.
+    validate_inputs(t)
 
     return t
-
 
 # ---------------------------------------------------------------------------
 # A01_1 — prepare wage components, organisations and the employee lookup
