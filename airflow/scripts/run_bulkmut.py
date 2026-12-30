@@ -2,8 +2,11 @@ from config import Config
 from data_clean import clean_infotype
 import data_inladen
 import bulkmut
+from hercontrole import check_sources, save_review_status
 
 config = Config()
+
+fingerprints = check_sources(config)
 
 # Load the input tables.
 tables = data_inladen.run(config)
@@ -15,6 +18,8 @@ for name in ["IT0001_MND", "IT0014", "IT0015"]:
 
 # Execute the controls.
 tables = bulkmut.run(tables, config)
+
+save_review_status(config, tables, fingerprints)
 
 print("Selection period:",
       config.var_vorigverw,
